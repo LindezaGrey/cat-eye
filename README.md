@@ -8,7 +8,7 @@ Cat Eye reads blinking lights from a camera or a video file. All video processin
 2. **Follow camera movement.** With **Handheld tracking** on, Cat Eye finds distinct corners outside the boxes. It compares these points with the same points in a reference frame. When several points move together, Cat Eye moves all boxes by the same distance. This lets it follow the scene while the lights are off.
 3. **Measure the light.** For each frame, Cat Eye records the time and the light level in each box. The plot shows one line per region.
 4. **Identify flashes.** A threshold separates high and low levels. With **Auto** on, Cat Eye estimates the threshold from the readings.
-5. **Decode the signal.** For Morse, Cat Eye uses the lengths of flashes and gaps to identify dots, dashes, letters, and words. For binary data, it reads a bit at a fixed interval or at the center of each flash in a separate clock region.
+5. **Decode the signal.** For Morse, Cat Eye measures flash lengths and pauses separately. It updates the timing as the sender changes speed and compares possible letter groupings. For binary data, it reads a bit at a fixed interval or at the center of each flash in a separate clock region.
 
 For example, point the camera at a flashing indicator on a control panel. Draw a box around the indicator. Leave the nearby screws and labels visible. Cat Eye can use those details to follow small camera movements.
 
@@ -37,6 +37,8 @@ The [Pages workflow](.github/workflows/pages.yml) publishes the contents of `app
 5. Open **Decoder settings** to select a clock region, set a bit or dot duration, invert the input, or skip initial bits.
 
 **Binary** reads one bit per clock pulse or fixed interval. **ASCII** groups bits into bytes, most significant bit first. **Morse** shows the pulse pattern and text. **Pulses** shows the duration of each high (+) and low (−) period.
+
+**Adaptive timing** is on by default for Morse. Cat Eye uses up to 24 nearby flashes to estimate timing. As more flashes arrive, it can revise earlier letters. **Inferred spacing** marks an uncertain grouping. Select **Pulses** to check the gaps. For a known speed, turn off **Adaptive timing** in **Decoder settings** and enter the dot duration.
 
 Camera capture keeps the last five minutes. **Stop** releases the camera and keeps the readings for export. Restarting, changing the source, or changing the live region layout or channel starts a new capture. Camera settings show the available shutter and ISO controls.
 
@@ -68,5 +70,6 @@ Select **All** in the plot to see the full recording after the scan. Select a po
 - `tracking.js` matches small image patches between frames and calculates the movement of the boxes.
 - `viewport.js` keeps the video and the region markers aligned during zoom and pan.
 - `signal.js` exports the sampler, threshold calculation, pulse detection, decoders, and CSV writer. The sampler accepts normalized region coordinates and reads a 24 × 24 grid in each region.
+- `morse.js` estimates local timing and scores possible sequences of Morse characters.
 - `scan.js` scans video frames in a worker. For browsers or files that require playback sampling, play the video from the start to collect readings.
 - `app.js` manages the sources, regions, and controls. `plot.js` draws the chart.

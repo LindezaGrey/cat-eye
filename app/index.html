@@ -156,7 +156,7 @@
           <div class="out-head">
             {{ fullRecording ? 'Full recording' : 'Output' }}
             <span class="spacer"></span>
-            <span v-if="decoded.inferredSpacing" title="Cat Eye grouped dashes across long pauses. Check the gaps in Pulses mode.">Inferred spacing</span>
+            <span v-if="decoded.inferredSpacing" title="Several letter groupings fit the pauses. Check the timing in Pulses mode.">Inferred spacing</span>
             <button class="bare" title="Copy output" @click="copy" :disabled="!result"><icon :name="copied?'check':'copy'"></icon></button>
           </div>
           <div class="result" ref="output"><span v-if="!result && !decoded.partial" class="empty">{{ scanning?'Reading frames…':'Waiting for a signal…' }}</span><template v-else>{{ result }}</template><div v-if="decoded.partial" class="empty">Next byte {{ decoded.partial }}…</div></div>
@@ -200,7 +200,7 @@
           <p>Enable Handheld tracking to move all boxes together. Keep a few distinct edges near the lights in view. If the status shows Position held, move a box to set a new reference.</p>
           <h3>Read the signal</h3>
           <p>For binary or ASCII, open Decoder settings. Set the bit duration or select a second region as the clock.</p>
-          <p>For Morse, adaptive timing uses the measured flashes and pauses. For a known speed, turn off Adaptive timing and enter the dot duration.</p>
+          <p>For Morse, adaptive timing follows changes in speed. If you see Inferred spacing, check the pauses in Pulses mode. For a known speed, turn off Adaptive timing and enter the dot duration.</p>
           <h3>Inspect and export</h3>
           <p>Select a point on the plot to seek. Select a legend item to hide its line. CSV includes all sampled regions and times in milliseconds.</p>
           <p>Stop keeps the last five minutes for export. Restart starts a new capture. Changes to live regions start a new capture.</p>
@@ -224,7 +224,7 @@
         </template>
         <template v-if="mode==='Morse'">
           <label class="switch">Adaptive timing<input type="checkbox" v-model="adaptiveMorse"></label>
-          <p v-if="adaptiveMorse">Cat Eye estimates dot, dash and pause lengths. It can group long flashes when the pauses also get longer.</p>
+          <p v-if="adaptiveMorse">Cat Eye measures flashes and pauses separately. It compares possible letters and adjusts to changes in speed.</p>
           <label v-else>Dot duration (ms)<input type="number" min="10" v-model.number="dotMs"></label>
         </template>
         <button class="primary" @click="dialog.close()">Done</button>
