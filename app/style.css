@@ -192,12 +192,13 @@ aside .panel { padding: 17px var(--pad) }
 .plot, footer { grid-column: 1/-1 }
 .plot { padding: 17px var(--pad) 19px }
 .plot .heading { gap: 19px; margin-bottom: 17px }
-.legend { gap: 16px; margin-left: 10px; flex-wrap: wrap }
+.legend { gap: 6px 16px; margin-left: 10px; flex-wrap: wrap; min-width: 0; font-size: 12px; color: var(--muted) }
 .legend button { padding: 0 3px; min-height: 30px; gap: 8px; font-size: 12px }
 .legend i { display: block; height: 3px; width: 20px; border-radius: 5px; background: var(--color) }
 .legend button[aria-pressed=false] { opacity: .5; text-decoration: line-through }
 .window select { min-height: 33px }
-.chart { height: clamp(150px, 17vh, 220px); position: relative; flex: 1 0 auto }
+.chart { height: clamp(150px, 17vh, 220px); position: relative; flex: 1 0 auto; box-sizing: content-box }
+.chart canvas { inset: 0 }
 canvas { display: block; height: 100%; width: 100%; position: absolute; cursor: crosshair }
 footer { font-size: 12px; color: #90a18a }
 footer .icon { width: 14px }

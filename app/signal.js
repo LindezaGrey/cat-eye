@@ -90,22 +90,30 @@ export function pulses(rows, index, threshold, invert = false) {
 
 export { morse } from './morse.js'
 
-export function binary(runs, clock, period, offset = 0) {
-  if (!runs.length) return ''
-  const times = []
+export function sampleBits(runs, clock, period, offset = 0) {
+  const labels = []
+  if (!runs.length) return { bits: '', labels }
+  let i = 0, skip = Math.trunc(offset)
+  function read(start, end, t = (start + end) / 2) {
+    if (skip > 0) { skip--; return }
+    while (i + 1 < runs.length && runs[i + 1].start <= t) i++
+    labels.push({ start, end, label: runs[i].on ? '1' : '0' })
+  }
   if (clock) {
     for (const pulse of clock) {
-      if (pulse.on) times.push((pulse.start + pulse.end) / 2)
+      if (pulse.on) read(pulse.start, pulse.end)
     }
   } else {
     const step = Math.max(0.001, period)
-    for (let t = runs[0].start + step / 2; t <= runs.at(-1).end; t += step) times.push(t)
+    for (let t = runs[0].start + step / 2; t <= runs.at(-1).end; t += step) {
+      read(t - step / 2, t + step / 2, t)
+    }
   }
-  let i = 0
-  return times.slice(offset).map(t => {
-    while (i + 1 < runs.length && runs[i + 1].start <= t) i++
-    return runs[i].on ? '1' : '0'
-  }).join('')
+  return { bits: labels.map(s => s.label).join(''), labels }
+}
+
+export function binary(runs, clock, period, offset = 0) {
+  return sampleBits(runs, clock, period, offset).bits
 }
 
 export function ascii(bits) {
@@ -117,12 +125,21 @@ export function ascii(bits) {
 
 // Skip the separator only after a complete byte. Keep the final partial byte
 // separate so that copying the decoded text gives only received characters.
-export function framedAscii(bits, gapBits = 0) {
+export function framedAscii(bits, gapBits = 0, samples = []) {
   const stride = 8 + Math.max(0, Math.trunc(gapBits) || 0)
-  let payload = ''
-  for (let i = 0; i < bits.length; i += stride) payload += bits.slice(i, i + 8)
-  const end = payload.length - payload.length % 8
-  return { text: ascii(payload), partial: payload.slice(end) }
+  const labels = []
+  let text = '', partial = ''
+  for (let i = 0; i < bits.length; i += stride) {
+    const byte = bits.slice(i, i + 8)
+    if (byte.length < 8) { partial = byte; break }
+    const char = ascii(byte)
+    text += char
+    if (samples[i + 7]) labels.push({
+      start: samples[i].start, end: samples[i + 7].end,
+      label: char === ' ' ? 'SP' : char, detail: byte
+    })
+  }
+  return { text, partial, labels }
 }
 
 export function csv(rows, regions) {

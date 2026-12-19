@@ -186,15 +186,21 @@ function group(signs, breaks) {
 
 export function morse(runs, dotSeconds = 0) {
   // Ignore leading and trailing silence.
-  const marks = [], gaps = []
-  let previousEnd
-  for (const run of runs) {
-    if (!run.on) continue
-    if (marks.length) gaps.push(run.start - previousEnd)
-    marks.push(run.end - run.start)
-    previousEnd = run.end
-  }
+  const flashes = runs.filter(r => r.on)
+  const marks = flashes.map(r => r.end - r.start)
+  const gaps = flashes.slice(1).map((r, i) => r.start - flashes[i].end)
   const result = dotSeconds > 0 ? fixed(marks, gaps, dotSeconds) : adaptive(marks, gaps)
-  const text = result.code.split(' ').map(s => s === '/' ? ' ' : characters.get(s) || '?').join('')
-  return { ...result, text: result.code ? text : '' }
+  // Use the decoder's final grouping, including any inferred letter breaks.
+  const labels = []
+  let index = 0, text = ''
+  for (const symbol of result.code.split(' ')) {
+    if (!symbol) continue
+    if (symbol === '/') { text += ' '; continue }
+    const label = characters.get(symbol) || '?'
+    const start = flashes[index].start
+    index += symbol.length
+    labels.push({ start, end: flashes[index - 1].end, label, detail: symbol })
+    text += label
+  }
+  return { ...result, text, labels }
 }

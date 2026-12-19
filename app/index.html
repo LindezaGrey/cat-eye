@@ -167,7 +167,8 @@
       <div class="heading">
         <h2><icon name="plot"></icon>Signal plot</h2>
         <div class="legend">
-          <button v-for="r in regions" :style="{'--color':r.color}" :aria-pressed="r.visible" @click="r.visible=!r.visible">
+          <span v-if="plotRows.length">{{ mode==='Pulses' ? 'Pulses (ms)' : mode }}</span>
+          <button v-for="r in regions" :key="r.id" :style="{'--color':r.color}" :aria-pressed="r.visible" @click="r.visible=!r.visible">
             <i></i>{{ r.name }}
           </button>
         </div>
@@ -177,8 +178,9 @@
         </select><icon name="down"></icon></label>
         <button class="bare" @click="expand(plotPanel)" :title="expanded?'Exit full screen':'Expand plot'"><icon :name="expanded?'minimize':'fit'"></icon></button>
       </div>
-      <div class="chart">
-        <canvas ref="canvas" @pointermove="hoverPlot" @pointerleave="leavePlot" @click="plotSeek" aria-label="Signal levels over time"></canvas>
+      <div class="chart" :style="{paddingTop:plotRows.length*labelHeight+'px'}">
+        <canvas ref="canvas" @pointermove="hoverPlot" @pointerleave="leavePlot" @click="plotSeek" aria-label="Signal levels over time"
+          :aria-description="plotRows.length ? mode+' values for '+plotRows.map(r=>r.name).join(', ') : null"></canvas>
       </div>
     </section>
     <footer><icon name="lock"></icon>Video stays in your browser.<span class="spacer"></span><span v-if="scanning">Scanning {{ progress }}%</span><span v-else-if="fallback">Sampling during playback</span><span v-else>{{ count.toLocaleString() }} samples</span></footer>
@@ -202,7 +204,8 @@
           <p>For binary or ASCII, open Decoder settings. Set the bit duration or select a second region as the clock.</p>
           <p>For Morse, adaptive timing follows changes in speed. If you see Inferred spacing, check the pauses in Pulses mode. For a known speed, turn off Adaptive timing and enter the dot duration.</p>
           <h3>Inspect and export</h3>
-          <p>Select a point on the plot to seek. Select a legend item to hide its line. CSV includes all sampled regions and times in milliseconds.</p>
+          <p>Each region has a row of decoded values above its signal. Hover over the plot to compare values at the same time. Enable Decode full recording to see all scanned values.</p>
+          <p>Select a point on the plot to seek. Select a legend item to hide or show its row and line. CSV includes all sampled regions and times in milliseconds.</p>
           <p>Stop keeps the last five minutes for export. Restart starts a new capture. Changes to live regions start a new capture.</p>
         </div>
       </template>
@@ -217,7 +220,7 @@
         <label class="switch">Invert signal<input type="checkbox" v-model="invert"></label>
         <template v-if="mode==='Binary' || mode==='ASCII'">
           <label>Clock<select v-model="clockId"><option :value="null">Fixed interval</option><option v-for="r in regions.filter(r=>r!==input)" :value="r.id">{{ r.name }}</option></select></label>
-          <p v-if="clockId">Read one bit at the center of each clock pulse.</p>
+          <p v-if="clockId">The clock row uses the fixed interval. Each other row reads one bit at the center of each clock pulse.</p>
           <label v-else>Bit duration (ms)<input type="number" min="10" max="60000" v-model.number="bitMs"></label>
           <label>Skip initial bits<input type="number" min="0" step="1" v-model.number="offset"></label>
           <label v-if="mode==='ASCII'">Skip bits between bytes<input type="number" min="0" step="1" v-model.number="gapBits"></label>

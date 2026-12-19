@@ -1,9 +1,9 @@
 import { createApp, reactive, ref, shallowRef, triggerRef, computed, watch, onMounted, nextTick } from 'https://cdn.jsdelivr.net/npm/vue@3.5.48/dist/vue.esm-browser.prod.js'
-import { channels, createSampler, autoThreshold, pulses, morse, binary, framedAscii, csv } from './signal.js'
+import { channels, createSampler, autoThreshold, pulses, morse, sampleBits, framedAscii, csv } from './signal.js'
 import { createTracker, referenceFrame, moved } from './tracking.js'
 import { VideoView } from './viewport.js'
 import { Icon } from './icons.js'
-import { paint, upperBound, clamp } from './plot.js'
+import { paint, upperBound, clamp, labelHeight } from './plot.js'
 
 const colors = ['#a4ed69', '#ff83ba', '#63ded6', '#ffbb47', '#aca9ff', '#ff9161']
 const corners = ['nw', 'ne', 'sw', 'se']
@@ -59,23 +59,39 @@ createApp({
       const row = rows[cursor.value - 1]
       return row && now - row.t < 0.2 ? row.values : previewValues.value
     })
-    const decoded = computed(() => {
-      const end = fullRecording.value ? count.value : cursor.value
-      if (!input.value || !end) return { text: '' }
-      const data = rows.slice(0, end)
-      const runs = pulses(data, inputIndex.value, thresholds.value[inputIndex.value], invert.value)
-      if (mode.value === 'Pulses') return { text: runs.map(r =>
-        (r.on ? '+' : '−') + Math.round((r.end - r.start) * 1000) + 'ms').join(' ') }
+    function decode(runs, clock) {
+      if (mode.value === 'Pulses') {
+        const labels = runs.map(({ start, end, on }) => ({
+          start, end, label: (on ? '+' : '−') + Math.round((end - start) * 1000)
+        }))
+        return { labels, text: labels.map(s => s.label + 'ms').join(' ') }
+      }
       if (mode.value === 'Morse') {
         const dot = adaptiveMorse.value ? 0 : Math.max(10, dotMs.value) / 1000
-        const { code, text, inferredSpacing } = morse(runs, dot)
-        return { text: code ? code + '\n' + text : '', inferredSpacing }
+        const { code, text, inferredSpacing, labels } = morse(runs, dot)
+        return { text: code ? code + '\n' + text : '', inferredSpacing, labels }
       }
-      const i = clockIndex.value
-      const clock = i < 0 ? null : pulses(data, i, thresholds.value[i])
-      const bits = binary(runs, clock, Math.max(bitMs.value, 10) / 1000, Math.max(0, offset.value))
-      return mode.value === 'ASCII' ? framedAscii(bits, gapBits.value) : { text: bits.match(/.{1,4}/g)?.join(' ') || '' }
+      const { bits, labels } = sampleBits(runs, clock, Math.max(bitMs.value, 10) / 1000, Math.max(0, offset.value))
+      return mode.value === 'ASCII' ? framedAscii(bits, gapBits.value, labels)
+        : { text: bits.match(/.{1,4}/g)?.join(' ') || '', labels }
+    }
+    const decodedRegions = computed(() => {
+      const end = fullRecording.value ? count.value : cursor.value
+      if (!end) return []
+      const data = end === rows.length ? rows : rows.slice(0, end)
+      const levels = thresholds.value
+      const clockInput = mode.value === 'Binary' || mode.value === 'ASCII' ? clockIndex.value : -1
+      const clock = clockInput < 0 ? null : pulses(data, clockInput, levels[clockInput])
+      return regions.value.map((region, i) => {
+        if (!region.visible && i !== inputIndex.value) return null
+        // The clock region uses the fixed interval when decoded as data.
+        const runs = i === clockInput && !invert.value ? clock : pulses(data, i, levels[i], invert.value)
+        return decode(runs, i === clockInput ? null : clock)
+      })
     })
+    const decoded = computed(() => decodedRegions.value[inputIndex.value] ?? { text: '' })
+    const plotRows = computed(() => regions.value.flatMap(({ visible, name, color }, index) =>
+      visible ? [{ index, name, color, labels: decodedRegions.value[index]?.labels ?? [] }] : []))
     const result = computed(() => decoded.value.text)
     watch(result, () => { if (output.value) output.value.scrollTop = output.value.scrollHeight }, { flush: 'post' })
     watch(inputId, id => {
@@ -92,13 +108,13 @@ createApp({
       return path
     }
     function draw() {
-      return paint(canvas.value, rows, regions.value, time.value, duration.value, windowSize.value, pointer)
+      return paint(canvas.value, rows, plotRows.value, time.value, duration.value, windowSize.value, pointer, mode.value)
     }
     function redraw() {
       cancelAnimationFrame(animation)
       animation = requestAnimationFrame(draw)
     }
-    watch([time, count, duration, windowSize, regions], redraw, { deep: true })
+    watch([time, count, duration, windowSize, plotRows, mode], redraw)
     function hoverPlot(e) { pointer = e.offsetX; redraw() }
     function leavePlot() { pointer = null; redraw() }
     function plotSeek(e) {
@@ -524,7 +540,7 @@ createApp({
     return { stage, frame, video, still, stopped, stopCamera, canvas, output, dialog, sourcePanel, plotPanel, expanded, source, filename,
       ready, playing, width, height, time, duration, speed, view, scanning, progress, fallback, count,
       regions, editing, active, adding, draft, inputId, clockId, mode, invert, offset, gapBits, bitMs, dotMs, adaptiveMorse,
-      fullRecording, decoded,
+      fullRecording, decoded, plotRows, labelHeight,
       windowSize, modal, notice, error, copied, devices, deviceId, controls, canAuto, requesting, exposureAuto,
       inputIndex, input, thresholds, current, result, spark, hoverPlot, leavePlot, plotSeek, show, copy, download,
       handheld, motion, displayed, toggleTracking, clearCapture,
