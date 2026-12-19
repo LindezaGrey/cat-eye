@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081109">
+  <title>Cat Eye · Light signal analyzer</title>
+  <link rel="icon" href="./assets/cat.svg">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/vue@3.5.48/dist/vue.esm-browser.prod.js">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+  <header>
+    <div class="wrap bar">
+      <h1><img src="./assets/cat.svg" alt="">Cat Eye</h1>
+      <span class="tagline">Light signal analyzer</span>
+      <div class="spacer"></div>
+      <button class="plain" @click="show('Quick guide')" aria-label="Quick guide"><icon name="help"></icon><span class="wide">Quick guide</span></button>
+      <button class="primary" @click="download" :disabled="!count || scanning"><icon name="export"></icon>Export CSV</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="panel source" ref="sourcePanel" aria-label="Video">
+      <div :class="source ? 'toolbar' : 'welcome'">
+        <template v-if="!source">
+          <img src="./assets/observer.svg" alt="">
+          <h2>Choose a video source</h2>
+        </template>
+        <div class="tabs">
+          <button :aria-pressed="source==='camera'" @click="startCamera" :disabled="requesting">
+            <icon name="camera"></icon>{{ source ? 'Camera' : 'Start camera' }}
+          </button>
+          <button :aria-pressed="source==='file'" @click="$refs.filePicker.click()"><icon name="folder"></icon>Open file</button>
+          <input hidden ref="filePicker" type="file" accept="video/*" @change="pickFile">
+        </div>
+        <span v-if="source" class="filename" :title="filename">{{ scanning ? 'Scanning ' + progress + '%' : filename }}</span>
+        <button v-if="source==='camera' && !stopped" class="bare" @click="show('Camera settings')" title="Camera settings"><icon name="sliders"></icon></button>
+      </div>
+      <div v-if="requesting" class="permission" role="status">
+        Allow camera access to start. <button class="small" @click="stopRequest">Cancel</button>
+      </div>
+      <div v-show="source" ref="stage" class="stage" tabindex="0" aria-label="Video view"
+        :class="{stopped, pannable:view.zoom>1 && !adding, panning:view.panning}"
+        @keydown.self="viewKey" @wheel.prevent="view.wheel($event, stage)"
+        @pointerdown.self="begin($event)" @pointermove="move" @pointerup="finish"
+        @pointercancel="lostPointer" @lostpointercapture.self="lostPointer">
+        <div class="frame" :style="view.style" ref="frame" @pointerdown="begin($event)">
+          <video ref="video" playsinline muted preload="auto" @loadedmetadata="metadata" @loadeddata="preview"
+            @seeked="preview" @play="playing=true" @pause="playing=false" @error="videoError"></video>
+          <canvas ref="still" v-show="stopped" class="still"></canvas>
+          <div v-for="(r,i) in regions" :key="r.id" class="box" :class="{selected:r.id===active}"
+            :style="boxStyle(displayed(r))" @pointerdown.stop="begin($event,r,'move')" tabindex="0"
+            :aria-label="r.name+' region'" @keydown="nudge($event,r)" @focus="active=r.id">
+            <span class="badge">{{ i+1 }}</span>
+            <i v-for="corner in corners" :class="corner" @pointerdown.stop="begin($event,r,corner)"></i>
+          </div>
+          <div v-if="draft && !regions.some(r => r.id===draft.id)" class="box" :style="boxStyle(draft)"></div>
+        </div>
+        <div class="hint" v-if="!stopped && (adding || !regions.length && ready)">
+          {{ view.zoom>1 && !adding ? 'Drag to pan. Select Add region to draw.' : 'Drag a box around a light.' }}
+          <button class="bare" v-if="adding" @click="cancel" aria-label="Cancel"><icon name="close"></icon></button>
+        </div>
+        <div v-if="source && !ready" class="hint">{{ error || 'Loading video…' }}</div>
+      </div>
+      <div v-if="scanning" class="progress" role="progressbar" aria-label="Scanning video" :aria-valuenow="progress" :style="fill(progress)"></div>
+      <div v-if="ready" class="transport">
+        <template v-if="source!=='camera'">
+          <button class="bare play" @click="togglePlay" :disabled="!ready" :aria-label="playing?'Pause':'Play'"><icon :name="playing?'pause':'play'"></icon></button>
+          <span class="timer">{{ timecode(time) }} <span>/ {{ timecode(duration) }}</span></span>
+          <input type="range" min="0" :max="duration" step="0.01" :value="time" @input="seek(+$event.target.value)" aria-label="Video time" :style="fill(time/duration*100)">
+          <label class="select compact"><select v-model="speed" @change="video.playbackRate=speed" aria-label="Playback speed">
+            <option v-for="s in [0.25,0.5,1,1.5,2]" :value="s">{{ s }}×</option></select><icon name="down"></icon></label>
+        </template>
+        <template v-else>
+          <span class="live" :class="{stopped}"><i></i>{{ stopped ? 'Stopped' : 'Live' }}</span>{{ timecode(time) }}<div class="spacer"></div>
+          <button v-if="stopped" class="plain" @click="startCamera"><icon name="camera"></icon>Restart</button>
+          <button v-if="!stopped" class="plain" @click="clearCapture" title="Clear camera samples"><icon name="reset"></icon>Clear</button>
+          <button v-if="!stopped" class="plain" @click="stopCamera"><icon name="stop"></icon>Stop</button>
+        </template>
+        <div class="view-tools">
+          <button v-if="expanded && !stopped" class="bare" @click="adding ? cancel() : adding=true"
+            :disabled="regions.length>=colors.length" :aria-pressed="adding" :title="adding?'Cancel':'Add region'">
+            <icon name="region"></icon>
+          </button>
+          <div class="zoom-tools" role="group" aria-label="Video zoom">
+            <button class="bare" @click="view.step(-1)" :disabled="view.zoom<=1" title="Zoom out" aria-label="Zoom out"><icon name="minus"></icon></button>
+            <span>{{ Math.round(view.zoom*100) }}%</span>
+            <button class="bare" @click="view.step(1)" :disabled="view.zoom>=view.maxZoom" title="Zoom in" aria-label="Zoom in"><icon name="plus"></icon></button>
+          </div>
+          <button class="plain fit-view" @click="view.fit()" :disabled="view.zoom<=1" title="Show the full frame">Fit</button>
+        </div>
+        <button class="bare" @click="expand(sourcePanel)" :title="expanded?'Exit full screen':'Full screen'"><icon :name="expanded?'minimize':'fit'"></icon></button>
+      </div>
+    </section>
+    <aside>
+      <section class="panel regions">
+        <div class="heading">
+          <h2><icon name="region"></icon>Regions</h2>
+          <button class="small accent" @click="adding ? cancel() : adding=true" :disabled="!ready || stopped || regions.length>=colors.length">
+            <icon :name="adding?'close':'plus'"></icon>{{ adding?'Cancel':'Add region' }}
+          </button>
+        </div>
+        <div class="tracking">
+          <label class="switch">Handheld tracking<input type="checkbox" :checked="handheld" :disabled="stopped" @change="toggleTracking"></label>
+          <span v-if="handheld && regions.length" role="status" :class="{weak:motion && !motion.locked}"
+            :title="motion && !motion.locked ? 'The boxes stay at the last position. Keep edges in view or move a box to reset tracking.' : ''">
+            {{ !motion ? 'Locating…' : motion.locked ? 'Tracking' : 'Position held' }}
+          </span>
+        </div>
+        <div class="list">
+          <div v-for="(r,i) in regions" :key="r.id" class="row" :style="{'--color':r.color}">
+            <button class="region-name" :disabled="stopped" :title="'Edit '+r.name" @click="edit(r)">
+              <span class="number">{{ i+1 }}</span><span class="truncate">{{ r.name }}</span>
+            </button>
+            <svg class="spark" viewBox="0 0 82 28" preserveAspectRatio="none" aria-hidden="true">
+              <path :d="spark(i)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            </svg>
+            <span class="reading">{{ current[i] == null ? '—' : Math.round(current[i])+'%' }}</span>
+            <button class="bare" @click="focusRegion(r)" :title="'Zoom to '+r.name" :aria-label="'Zoom to '+r.name"><icon name="zoom"></icon></button>
+            <button class="bare" :disabled="stopped" @click="edit(r)" :aria-label="'Settings for '+r.name"><icon name="more"></icon></button>
+          </div>
+          <p v-if="!regions.length" class="empty">Add a region to measure the light level.</p>
+        </div>
+      </section>
+      <section class="panel decoder">
+        <div class="heading">
+          <h2><icon name="decode"></icon>Decoder</h2>
+          <button class="bare" @click="show('Decoder settings')" title="Decoder settings" :disabled="!input"><icon name="sliders"></icon></button>
+        </div>
+        <div class="fields">
+          <label>Input
+            <span class="select" :style="{'--color':input?.color}">
+              <i v-if="input" class="dot"></i>
+              <select v-model="inputId" :disabled="!regions.length">
+                <option v-if="!regions.length" :value="inputId" disabled>Select region</option>
+                <option v-for="r in regions" :value="r.id">{{ r.name }}</option>
+              </select><icon name="down"></icon>
+            </span>
+          </label>
+          <label>Decode as
+            <span class="select">
+              <select v-model="mode"><option>Binary</option><option>Morse</option><option>ASCII</option><option>Pulses</option></select><icon name="down"></icon>
+            </span>
+          </label>
+        </div>
+        <div class="threshold" v-if="input">
+          <div>Threshold <b>{{ thresholds[inputIndex] }}%</b><span class="spacer"></span>
+            <label class="switch">Auto<input type="checkbox" :checked="input.auto" @change="input.threshold=thresholds[inputIndex]; input.auto=$event.target.checked"></label>
+          </div>
+          <input type="range" min="1" max="99" :value="thresholds[inputIndex]" :style="fill(thresholds[inputIndex])"
+            @input="input.auto=false; input.threshold=+$event.target.value" aria-label="Threshold">
+        </div>
+        <div class="output">
+          <div class="out-head">{{ fullRecording ? 'Full recording' : 'Output' }}<span class="spacer"></span><button class="bare" title="Copy output" @click="copy" :disabled="!result"><icon :name="copied?'check':'copy'"></icon></button></div>
+          <div class="result" ref="output"><span v-if="!result && !decoded.partial" class="empty">{{ scanning?'Reading frames…':'Waiting for a signal…' }}</span><template v-else>{{ result }}</template><div v-if="decoded.partial" class="empty">Next byte {{ decoded.partial }}…</div></div>
+        </div>
+      </section>
+    </aside>
+    <section class="panel plot" ref="plotPanel">
+      <div class="heading">
+        <h2><icon name="plot"></icon>Signal plot</h2>
+        <div class="legend">
+          <button v-for="r in regions" :style="{'--color':r.color}" :aria-pressed="r.visible" @click="r.visible=!r.visible">
+            <i></i>{{ r.name }}
+          </button>
+        </div>
+        <div class="spacer"></div>
+        <label class="select window"><select v-model="windowSize" aria-label="Plot time range">
+          <option v-for="s in [5,10,20,30,60]" :value="s">{{ s }} s</option><option :value="0">All</option>
+        </select><icon name="down"></icon></label>
+        <button class="bare" @click="expand(plotPanel)" :title="expanded?'Exit full screen':'Expand plot'"><icon :name="expanded?'minimize':'fit'"></icon></button>
+      </div>
+      <div class="chart">
+        <canvas ref="canvas" @pointermove="hoverPlot" @pointerleave="leavePlot" @click="plotSeek" aria-label="Signal levels over time"></canvas>
+      </div>
+    </section>
+    <footer><icon name="lock"></icon>Video stays in your browser.<span class="spacer"></span><span v-if="scanning">Scanning {{ progress }}%</span><span v-else-if="fallback">Sampling during playback</span><span v-else>{{ count.toLocaleString() }} samples</span></footer>
+  </main>
+  <div class="toast" role="status" v-if="notice">{{ notice }}<button class="bare" aria-label="Dismiss" @click="notice=''"><icon name="close"></icon></button></div>
+  <dialog ref="dialog" @click.self="dialog.close()">
+    <div class="modal">
+      <div class="heading"><h2>{{ modal }}</h2><button class="bare" @click="dialog.close()" aria-label="Close"><icon name="close"></icon></button></div>
+      <template v-if="modal==='Quick guide'">
+        <div class="guide">
+          <img src="./assets/lucky.svg" alt="">
+          <h3>Choose a source</h3>
+          <p>Start the camera or open a video file.</p>
+          <h3>Zoom and pan</h3>
+          <p>Scroll over the light, pinch, or use + and −. Select the magnifier next to a region to center it. Drag the background to pan. Select Fit to see the full frame.</p>
+          <h3>Mark the lights</h3>
+          <p>When zoomed in, select Add region first. Drag a box around each light. Drag a corner to resize it. Select the region name to change the color channel or remove the box.</p>
+          <h3>Hold the camera by hand</h3>
+          <p>Enable Handheld tracking to move all boxes together. Keep a few distinct edges near the lights in view. If the status shows Position held, move a box to set a new reference.</p>
+          <h3>Read the signal</h3>
+          <p>For binary or ASCII, open Decoder settings. Set the bit duration or select a second region as the clock.</p>
+          <p>For Morse, set the dot duration or let Cat Eye estimate it. Adjust the threshold between the low and high levels.</p>
+          <h3>Inspect and export</h3>
+          <p>Select a point on the plot to seek. Select a legend item to hide its line. CSV includes all sampled regions and times in milliseconds.</p>
+          <p>Stop keeps the last five minutes for export. Restart starts a new capture. Changes to live regions start a new capture.</p>
+        </div>
+      </template>
+      <form v-else-if="modal==='Edit region'" @submit.prevent="saveRegion">
+        <label>Name<input type="text" required maxlength="24" v-model.trim="editing.name"></label>
+        <label>Channel<select v-model="editing.channel"><option v-for="(label,key) in channels" :value="key">{{ label }}</option></select></label>
+        <p>{{ Math.round(editing.w*width) }} × {{ Math.round(editing.h*height) }} px</p>
+        <div class="actions"><button type="button" class="danger" @click="remove"><icon name="trash"></icon>Remove</button><span class="spacer"></span><button class="primary" :disabled="!editing.name">Save</button></div>
+      </form>
+      <div v-else-if="modal==='Decoder settings'" class="settings">
+        <label v-if="source==='file'" class="switch">Decode full recording<input type="checkbox" v-model="fullRecording"></label>
+        <label class="switch">Invert signal<input type="checkbox" v-model="invert"></label>
+        <template v-if="mode==='Binary' || mode==='ASCII'">
+          <label>Clock<select v-model="clockId"><option :value="null">Fixed interval</option><option v-for="r in regions.filter(r=>r!==input)" :value="r.id">{{ r.name }}</option></select></label>
+          <p v-if="clockId">Read one bit at the center of each clock pulse.</p>
+          <label v-else>Bit duration (ms)<input type="number" min="10" max="60000" v-model.number="bitMs"></label>
+          <label>Skip initial bits<input type="number" min="0" step="1" v-model.number="offset"></label>
+          <label v-if="mode==='ASCII'">Skip bits between bytes<input type="number" min="0" step="1" v-model.number="gapBits"></label>
+        </template>
+        <template v-if="mode==='Morse'">
+          <label class="switch">Estimate dot duration<input type="checkbox" v-model="autoDot"></label>
+          <label v-if="!autoDot">Dot duration (ms)<input type="number" min="10" v-model.number="dotMs"></label>
+        </template>
+        <button class="primary" @click="dialog.close()">Done</button>
+      </div>
+      <div v-else-if="modal==='Camera settings'" class="settings">
+        <p>{{ width }} × {{ height }} px</p>
+        <label v-if="devices.length">Camera<select :value="deviceId" @change="dialog.close(); startCamera($event.target.value)"><option v-for="d in devices" :value="d.deviceId">{{ d.label }}</option></select></label>
+        <template v-if="controls.length">
+          <label class="switch" v-if="canAuto">Auto exposure<input type="checkbox" :checked="exposureAuto" @change="setAuto($event.target.checked)"></label>
+          <label v-for="c in controls">{{ c.label }} · {{ c.key==='exposureTime' ? c.value/10 : c.value }} {{ c.unit }}
+            <input type="range" :style="fill((c.value-c.min)/(c.max-c.min)*100)" v-model.number="c.value" :min="c.min" :max="c.max" :step="c.step || 1" :disabled="exposureAuto" @change="adjust(c)">
+          </label>
+        </template>
+        <p v-else>The camera controls exposure.</p>
+      </div>
+    </div>
+  </dialog>
+</div>
+<noscript>Enable JavaScript to use Cat Eye.</noscript>
+</body>
+</html>
