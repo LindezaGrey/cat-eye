@@ -96,18 +96,98 @@ const symbols = [
   '.-.-.-', '--..--', '..--..', '-..-.', '-...-', '-....-', '.-.-.', '.--.-.'
 ]
 
-export function morse(runs, dotSeconds) {
-  const lengths = runs.slice(0, -1).map(r => r.end - r.start).sort((a, b) => a - b)
-  const dot = dotSeconds || lengths[Math.floor(lengths.length * 0.25)] || 0.15
-  let code = ''
-  for (const run of runs) {
-    const units = (run.end - run.start) / dot
-    if (run.on) code += units >= 2 ? '-' : '.'
-    else if (units >= 2) code += units >= 5 ? ' / ' : ' '
+function median(sorted) {
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+// Fit two duration groups. Medians limit the effect of timing jitter.
+function fitPair(lengths) {
+  let low = lengths[0], high = lengths.at(-1)
+  for (let i = 0; i < 8 && high > low; i++) {
+    const split = (low + high) / 2
+    const cut = lengths.findIndex(t => t >= split)
+    if (cut <= 0) break
+    low = median(lengths.slice(0, cut))
+    high = median(lengths.slice(cut))
+    if (split === (low + high) / 2) break
   }
-  code = code.trim().replace(/(^\/ | \/$)/g, '')
-  const text = code.split(' ').map(s => s === '/' ? ' ' : alphabet[symbols.indexOf(s)] || '?').join('')
-  return { code, text: code ? text : '' }
+  return [low, high]
+}
+
+function adaptiveTiming(marks, gaps) {
+  const lengths = marks.filter(t => t > 0).sort((a, b) => a - b)
+  const pauses = [...gaps].sort((a, b) => a - b)
+  let [dot, dash] = fitPair(lengths)
+  // A single group can be dashes when the spaces are much shorter.
+  if (!lengths.length || dash < 1.8 * dot) {
+    dot = lengths.length ? median(lengths) : 0.15
+    if (pauses.length && pauses[Math.floor(pauses.length / 4)] < dot / 2) dot /= 3
+    dash = 3 * dot
+  }
+
+  // Learn the two shorter pause groups independently of the flashes.
+  // Use standard Morse spacing when only one group is present.
+  const spaces = pauses.filter(t => t < 5 * dot)
+  const words = pauses.filter(t => t >= 5 * dot)
+  const [low, high] = fitPair(spaces)
+  const distinct = spaces.length >= 2 && low < 2.5 * dot && high >= 2 * dot && high >= 1.5 * low
+  const split = distinct ? (low + high) / 2 : 2 * dot
+  const inner = spaces.filter(t => t < split)
+  const letters = spaces.filter(t => t >= split)
+  const short = inner.length ? median(inner) : dot
+  const letter = letters.length ? median(letters) : 3 * dot
+  const word = words.length ? median(words) : 7 * dot
+
+  // Some senders lengthen both parts of the flash/pause cycle. Only use
+  // proportional spacing when multiple short gaps show a slower rhythm.
+  const proportional = distinct && inner.length >= 2 && short > 1.35 * dot
+  return {
+    mark: (dot + dash) / 2,
+    letter: (short + letter) / 2,
+    word: (letter + word) / 2,
+    ratio: proportional ? short / dot : 0
+  }
+}
+
+export function morse(runs, dotSeconds = 0) {
+  // Only measure pauses bounded by two flashes. Ignore silence at both ends.
+  const marks = [], gaps = []
+  let previousEnd
+  for (const run of runs) {
+    if (!run.on) continue
+    if (marks.length) gaps.push(run.start - previousEnd)
+    marks.push(run.end - run.start)
+    previousEnd = run.end
+  }
+  const timing = dotSeconds > 0
+    ? { mark: 2 * dotSeconds, letter: 2 * dotSeconds, word: 5 * dotSeconds, ratio: 0 }
+    : adaptiveTiming(marks, gaps)
+  // First build symbols with the measured gap thresholds. Only merge across
+  // an ambiguous pause if the combined symbol is in the Morse alphabet.
+  const parts = []
+  for (let i = 0; i < marks.length; i++) {
+    if (!i || gaps[i - 1] >= timing.letter) parts.push({ start: i, symbol: '' })
+    parts.at(-1).symbol += marks[i] >= timing.mark ? '-' : '.'
+  }
+  const tokens = []
+  let inferredSpacing = false
+  for (const { start, symbol } of parts) {
+    if (start) {
+      const gap = gaps[start - 1]
+      const shorter = Math.min(marks[start - 1], marks[start])
+      if (gap >= timing.word) tokens.push('/')
+      else if (shorter >= timing.mark && gap <= shorter * timing.ratio &&
+               symbols.includes(tokens.at(-1) + symbol)) {
+        inferredSpacing = true
+        tokens[tokens.length - 1] += symbol
+        continue
+      }
+    }
+    tokens.push(symbol)
+  }
+  const text = tokens.map(s => s === '/' ? ' ' : alphabet[symbols.indexOf(s)] || '?').join('')
+  return { code: tokens.join(' '), text, inferredSpacing }
 }
 
 export function binary(runs, clock, period, offset = 0) {

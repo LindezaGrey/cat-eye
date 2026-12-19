@@ -40,16 +40,6 @@ The [Pages workflow](.github/workflows/pages.yml) publishes the contents of `app
 
 Camera capture keeps the last five minutes. **Stop** releases the camera and keeps the readings for export. Restarting, changing the source, or changing the live region layout or channel starts a new capture. Camera settings show the available shutter and ISO controls.
 
-### Decode the cat recording
-
-1. Open `2026-12-19 18.10.18.mp4`. Pause on the first frame and enable **Handheld tracking**.
-2. Draw one box around each eye. Name the left box **Clock** and the right box **Data**. Use **Brightness** for both.
-3. Select **Clock** as the input and set the threshold to **72%**. Then select **Data** and set the threshold to **75%**.
-4. Select **ASCII**. Open **Decoder settings** and select **Clock** as the clock. Set **Skip initial bits** to **6** and **Skip bits between bytes** to **1**.
-5. Enable **Decode full recording** and select **Done**. When the scan finishes, the output shows `catse`. The last seven bits, `0110001`, appear separately.
-
-[cat-eyes.json](app/configs/cat-eyes.json) lists the settings and exact box positions for reference. The coordinates and sizes are fractions of the first frame.
-
 ### Zoom and pan
 
 - Scroll over a light or pinch with two fingers to zoom at that point. The **+** and **−** buttons zoom around the center of the view.
@@ -80,5 +70,3 @@ Select **All** in the plot to see the full recording after the scan. Select a po
 - `signal.js` exports the sampler, threshold calculation, pulse detection, decoders, and CSV writer. The sampler accepts normalized region coordinates and reads a 24 × 24 grid in each region.
 - `scan.js` scans video frames in a worker. For browsers or files that require playback sampling, play the video from the start to collect readings.
 - `app.js` manages the sources, regions, and controls. `plot.js` draws the chart.
-
-The cat illustrations, colors, and fonts come from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/). The font licenses are in `app/assets/`.

@@ -28,7 +28,7 @@ createApp({
     const liveMotion = shallowRef(null)
     let follow, fileReference
     const inputId = ref(), clockId = ref(null), mode = ref('Binary'), invert = ref(false)
-    const offset = ref(0), bitMs = ref(1000), dotMs = ref(150), autoDot = ref(true)
+    const offset = ref(0), bitMs = ref(1000), dotMs = ref(150), adaptiveMorse = ref(true)
     const gapBits = ref(0), fullRecording = ref(false)
     const windowSize = ref(10), modal = ref(''), notice = ref(''), error = ref(''), copied = ref(false)
     const stopped = ref(false), still = ref()
@@ -67,8 +67,9 @@ createApp({
       if (mode.value === 'Pulses') return { text: runs.map(r =>
         (r.on ? '+' : '−') + Math.round((r.end - r.start) * 1000) + 'ms').join(' ') }
       if (mode.value === 'Morse') {
-        const { code, text } = morse(runs, autoDot.value ? 0 : Math.max(10, dotMs.value) / 1000)
-        return { text: code ? code + '\n' + text : '' }
+        const dot = adaptiveMorse.value ? 0 : Math.max(10, dotMs.value) / 1000
+        const { code, text, inferredSpacing } = morse(runs, dot)
+        return { text: code ? code + '\n' + text : '', inferredSpacing }
       }
       const i = clockIndex.value
       const clock = i < 0 ? null : pulses(data, i, thresholds.value[i])
@@ -522,7 +523,7 @@ createApp({
     })
     return { stage, frame, video, still, stopped, stopCamera, canvas, output, dialog, sourcePanel, plotPanel, expanded, source, filename,
       ready, playing, width, height, time, duration, speed, view, scanning, progress, fallback, count,
-      regions, editing, active, adding, draft, inputId, clockId, mode, invert, offset, gapBits, bitMs, dotMs, autoDot,
+      regions, editing, active, adding, draft, inputId, clockId, mode, invert, offset, gapBits, bitMs, dotMs, adaptiveMorse,
       fullRecording, decoded,
       windowSize, modal, notice, error, copied, devices, deviceId, controls, canAuto, requesting, exposureAuto,
       inputIndex, input, thresholds, current, result, spark, hoverPlot, leavePlot, plotSeek, show, copy, download,
