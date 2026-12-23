@@ -2,6 +2,10 @@
 
 Cat Eye reads blinking lights from a camera or a video file. All video processing takes place in the browser.
 
+<p align="center">
+	<img src="demo.png" alt="demo" width="720" />
+</p
+
 ## How it works
 
 1. **Mark the lights.** Draw a box around each light. Each box defines a region that Cat Eye measures separately.
